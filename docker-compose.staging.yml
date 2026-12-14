@@ -1,0 +1,40 @@
+# JobLog 스테이징(QA) 환경 — prod와 완전 격리.
+# 별도 compose 프로젝트로 실행한다(서비스명 네임스페이스 분리):
+#   docker compose -f docker-compose.staging.yml -p joblog-staging up -d --build
+# prod(docker-compose.yml)의 컨테이너·볼륨·호스트 포트와 겹치지 않는다.
+#   prod: joblog-db(5434)·joblog-api(4000)·volume joblog_pg
+#   stg : joblog-staging-db(5435)·joblog-staging-api(4001)·volume joblog_staging_pg
+services:
+  db:
+    image: postgres:16
+    container_name: joblog-staging-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: joblog
+      POSTGRES_PASSWORD: joblog
+      POSTGRES_DB: joblog
+    ports:
+      - '5435:5432'
+    volumes:
+      - joblog_staging_pg:/var/lib/postgresql/data
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: joblog-staging-api
+    restart: unless-stopped
+    # 비밀값은 prod .env를 재사용하되, DATABASE_URL은 아래에서 스테이징 DB로 덮어쓴다.
+    env_file:
+      - apps/api/.env
+    environment:
+      # 스테이징 프로젝트 네트워크의 db(=joblog-staging-db)로 격리 접속
+      DATABASE_URL: 'postgresql://joblog:joblog@db:5432/joblog?schema=public'
+    # 컨테이너 내부는 4000, 호스트는 4001로 노출(prod 4000과 분리)
+    ports:
+      - '4001:4000'
+    depends_on:
+      - db
+
+volumes:
+  joblog_staging_pg:
